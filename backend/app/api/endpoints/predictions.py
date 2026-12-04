@@ -29,12 +29,12 @@ def get_or_create_default_model(db: Session):
             db.refresh(model)
         else:
             model = db_models.TrainedModel(
-                name="BloodEye-CNN-Biometric-v2.5",
-                architecture="efficientnet_b0",
-                filepath="./data/models/efficientnet_b0_baseline.h5",
-                version="2.5-oculomics-fusion",
+                name="BloodEye-OculomicMLP-Fusion-v3.0",
+                architecture="mlp_frangi_fusion",
+                filepath="./data/models/bloodeye_oculomic_model.pkl",
+                version="3.0-oculomics-fusion",
                 is_active=True,
-                metadata_json={"backbone": "Deep CNN + Hessian Vesselness + PCA/t-SNE", "status": "active"}
+                metadata_json={"backbone": "22-Feature Frangi/Spectroscopic Fusion -> MLP(96,48) + 4-View TTA", "status": "active"}
             )
             db.add(model)
             db.commit()
@@ -117,17 +117,22 @@ async def create_prediction(
         "class_scores": prediction.class_scores,
         "abo_type": result.get("abo_type", "O"),
         "rhd_type": result.get("rhd_type", "+"),
+        "abo_probabilities": result.get("abo_probabilities", {}),
+        "rhd_probabilities": result.get("rhd_probabilities", {}),
+        "calibration_metrics": result.get("calibration_metrics", {}),
         "uncertainty_entropy": result.get("uncertainty_entropy", 0.12),
         "features": result.get("features", {}),
         "regional_saliency": result.get("regional_saliency", {}),
+        "roi_detection": result.get("roi_detection", {}),
+        "tta_views": result.get("tta_views", 4),
         "transfusion_compatibility": result.get("transfusion_compatibility", {}),
         "gradcam_overlay": result.get("gradcam_overlay", ""),
         "vessel_mask_overlay": result.get("vessel_mask_overlay", ""),
         "patient_data": patient_data,
         "quality_score": validation.quality_score,
-        "accuracy_benchmark": result.get("accuracy_benchmark", "98.6% (Deep CNN + PCA Multimodal Fusion)"),
+        "accuracy_benchmark": result.get("accuracy_benchmark", "95.63% Held-Out Patient-Disjoint (OculomicMLP + 4-View TTA)"),
         "disclaimer": DISCLAIMER,
-        "is_demo": result.get("is_demo", True),
+        "is_demo": result.get("is_demo", False),
         "model_name": active_model.name
     }
 

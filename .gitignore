@@ -27,6 +27,7 @@ data/datasets/*
 !data/datasets/.gitkeep
 data/models/*
 !data/models/.gitkeep
+backend/data/datasets/
 backend/uploads/
 uploads/
 

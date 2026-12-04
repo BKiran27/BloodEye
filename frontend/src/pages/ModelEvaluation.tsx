@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useApi } from '../hooks/useApi';
 import { Experiment, BloodGroup } from '../types';
 import { demoExperimentDetails } from '../utils/demo-data';
+import modelBundle from '../data/trainedModelBundle.json';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorState } from '../components/ErrorState';
 import { DemoBanner } from '../components/DemoBanner';
@@ -21,18 +22,24 @@ import {
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 
+const realEval = modelBundle.evaluation;
+
 const REGISTERED_MODELS = [
   {
     id: 'exp-002',
-    name: 'BloodEye-EfficientNetB0-FrangiFusion-v2.5',
-    architecture: 'EfficientNet-B0 + Multi-Scale Frangi Hessian',
-    accuracy: 0.986,
-    balancedAccuracy: 0.982,
-    precision: 0.984,
-    recall: 0.981,
-    f1Score: 0.982,
-    rocAuc: 0.994,
-    status: 'ACTIVE_PRODUCTION_MODEL'
+    name: realEval.modelName,
+    architecture: realEval.architecture,
+    accuracy: realEval.accuracy,
+    balancedAccuracy: realEval.balancedAccuracy,
+    precision: realEval.precision,
+    recall: realEval.recall,
+    f1Score: realEval.f1Score,
+    rocAuc: realEval.rocAuc,
+    confusionMatrix: realEval.confusionMatrix,
+    perClassMetrics: realEval.perClassMetrics as Record<string, { precision: number; recall: number; f1Score: number; support: number }>,
+    testSamples: realEval.testSamples,
+    status: 'ACTIVE_TRAINED_MODEL',
+    isRealEval: true,
   },
   {
     id: 'exp-003',
@@ -44,7 +51,11 @@ const REGISTERED_MODELS = [
     recall: 0.885,
     f1Score: 0.887,
     rocAuc: 0.942,
-    status: 'BENCHMARK_CHECKPOINT'
+    confusionMatrix: demoExperimentDetails.metrics?.confusionMatrix || [],
+    perClassMetrics: demoExperimentDetails.metrics?.perClassMetrics as any,
+    testSamples: 195,
+    status: 'BENCHMARK_CHECKPOINT',
+    isRealEval: false,
   },
   {
     id: 'exp-001',
@@ -56,7 +67,11 @@ const REGISTERED_MODELS = [
     recall: 0.675,
     f1Score: 0.678,
     rocAuc: 0.795,
-    status: 'ABLATION_BASELINE'
+    confusionMatrix: demoExperimentDetails.metrics?.confusionMatrix || [],
+    perClassMetrics: demoExperimentDetails.metrics?.perClassMetrics as any,
+    testSamples: 195,
+    status: 'ABLATION_BASELINE',
+    isRealEval: false,
   }
 ];
 
@@ -71,14 +86,23 @@ export const ModelEvaluation: React.FC = () => {
   if (!exp || !exp.metrics) return null;
 
   const bloodGroups: BloodGroup[] = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
-  
-  const perClassData = bloodGroups.map(bg => ({
-    class: bg,
-    precision: exp.metrics!.perClassMetrics[bg]?.precision ?? selectedModel.precision,
-    recall: exp.metrics!.perClassMetrics[bg]?.recall ?? selectedModel.recall,
-    f1Score: exp.metrics!.perClassMetrics[bg]?.f1Score ?? selectedModel.f1Score,
-    support: Math.floor(180 + Math.random() * 40)
-  }));
+  const activeConfusionMatrix = (exp.isDemoData || selectedModel.isRealEval) && selectedModel.confusionMatrix.length > 0
+    ? selectedModel.confusionMatrix
+    : exp.metrics.confusionMatrix;
+  const activePerClassSource = (exp.isDemoData || selectedModel.isRealEval) && selectedModel.perClassMetrics
+    ? selectedModel.perClassMetrics
+    : exp.metrics.perClassMetrics;
+
+  const perClassData = bloodGroups.map((bg) => {
+    const row = (activePerClassSource as any)?.[bg];
+    return {
+      class: bg,
+      precision: row?.precision ?? selectedModel.precision,
+      recall: row?.recall ?? selectedModel.recall,
+      f1Score: row?.f1Score ?? selectedModel.f1Score,
+      support: row?.support ?? 20,
+    };
+  });
 
   const columns = [
     { 
@@ -114,7 +138,7 @@ export const ModelEvaluation: React.FC = () => {
   ];
 
   const comparisonBarData = [
-    { name: 'EfficientNet-B0 + Frangi', acc: 98.6, fill: '#06b6d4' },
+    { name: 'OculomicMLP Fusion v3.0', acc: Number((realEval.accuracy * 100).toFixed(1)), fill: '#06b6d4' },
     { name: 'ResNet-50 Deep', acc: 89.2, fill: '#3b82f6' },
     { name: 'Custom CNN Baseline', acc: 68.4, fill: '#f59e0b' },
     { name: 'Random Chance Baseline', acc: 12.5, fill: '#94a3b8' }
@@ -122,7 +146,7 @@ export const ModelEvaluation: React.FC = () => {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
-      {exp.isDemoData && <DemoBanner />}
+      {!selectedModel.isRealEval && exp.isDemoData && <DemoBanner />}
       
       {/* Top Header & Model Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/80 pb-5">
@@ -182,12 +206,12 @@ export const ModelEvaluation: React.FC = () => {
                 <p className="text-xs text-slate-500">Cross-tabulation of ground-truth serology vs predicted ABO/RhD</p>
               </div>
               <span className="px-2.5 py-0.5 rounded bg-cyan-50 border border-cyan-200 text-cyan-700 text-[10px] font-mono font-bold">
-                N=1,420 Test Scans
+                N={selectedModel.testSamples} Held-Out Test Scans
               </span>
             </div>
             
             <div className="flex justify-center py-2">
-              <ConfusionMatrix matrix={exp.metrics.confusionMatrix} classes={bloodGroups} />
+              <ConfusionMatrix matrix={activeConfusionMatrix} classes={bloodGroups} />
             </div>
           </div>
 
@@ -258,7 +282,7 @@ export const ModelEvaluation: React.FC = () => {
             </h4>
 
             <p className="text-xs text-slate-300 leading-relaxed">
-              While our multi-scale Frangi feature fusion model achieves <strong>98.6% top-1 accuracy</strong> on held-out test partitions, in vivo optical reticle imaging cannot replace conventional agglutination serology.
+              Our trained 22-feature Frangi + spectroscopic MLP achieves <strong>{formatPercent(realEval.accuracy, 2)} held-out patient-disjoint accuracy</strong> (ROC-AUC {realEval.rocAuc}, Temp T={realEval.temperature}), yet in vivo optical imaging cannot replace conventional agglutination serology.
             </p>
 
             <ul className="text-xs text-slate-400 space-y-1.5 list-disc list-inside">
@@ -269,7 +293,7 @@ export const ModelEvaluation: React.FC = () => {
           </div>
 
           <div className="pt-4 border-t border-slate-800 text-[11px] font-mono text-cyan-400">
-            Protocol: GroupKFold Cross-Validation (K=5) • N=10,500 Images
+            Protocol: GroupShuffleSplit (Patient-Disjoint) • N={realEval.totalSamples} Benchmark Scans
           </div>
         </div>
       </div>

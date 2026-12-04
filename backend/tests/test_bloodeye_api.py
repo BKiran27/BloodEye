@@ -132,7 +132,22 @@ def test_predictions_endpoint(client):
     assert "class_scores" in data
     assert "abo_type" in data
     assert "rhd_type" in data
+    assert "roi_detection" in data
+    assert "tta_views" in data
+    assert data["tta_views"] == 4
+    assert data["is_demo"] is False
     assert "disclaimer" in data
+
+def test_detect_roi_endpoint(client):
+    img_bytes = create_test_image_bytes(size=(256, 256), color=(180, 70, 30))
+    files = {"file": ("fundus_roi.jpg", img_bytes, "image/jpeg")}
+    response = client.post("/api/images/detect-roi", files=files)
+    assert response.status_code == 200
+    data = response.json()
+    assert "ocular_roi_detected" in data
+    assert "detection_mode" in data
+    assert "annotated_preview" in data
+    assert data["annotated_preview"].startswith("data:image/jpeg;base64,")
 
 def test_report_generation(client):
     response = client.post("/api/reports/generate", json={"format": "csv"})

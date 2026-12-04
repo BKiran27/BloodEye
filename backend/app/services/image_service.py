@@ -6,6 +6,7 @@ from typing import Tuple, Dict, List, Optional
 import numpy as np
 from PIL import Image
 import cv2
+from app.services.eye_detector import detect_ocular_regions
 
 ALLOWED_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.tiff', '.tif'}
 MAX_FILE_SIZE = 50 * 1024 * 1024  # 50MB
@@ -22,6 +23,10 @@ class ImageValidationResult:
         self.file_size: int = 0
         self.quality_score: float = 0.0
         self.preprocessing_preview: Optional[str] = None
+        self.ocular_roi_detected: bool = False
+        self.detection_mode: str = "unverified"
+        self.eye_boxes: List[List[int]] = []
+        self.annotated_preview: Optional[str] = None
 
 def validate_image_file(file_bytes: bytes, filename: str) -> ImageValidationResult:
     result = ImageValidationResult()
@@ -87,6 +92,16 @@ def validate_image_file(file_bytes: bytes, filename: str) -> ImageValidationResu
         sharpness_score = min(laplacian_var / 500, 1.0)
         brightness_score = 1.0 - abs(mean_brightness - 128) / 128
         result.quality_score = round(0.6 * sharpness_score + 0.4 * brightness_score, 3)
+
+        # Face/Eye/Fundus ROI check (adapted from face-detection-system)
+        img_bgr = cv2.cvtColor(img_array, cv2.COLOR_RGB2BGR)
+        roi_info = detect_ocular_regions(img_bgr)
+        result.ocular_roi_detected = roi_info["ocular_roi_detected"]
+        result.detection_mode = roi_info["detection_mode"]
+        result.eye_boxes = roi_info["eye_boxes"]
+        result.annotated_preview = roi_info["annotated_preview"]
+        if not result.ocular_roi_detected:
+            result.warnings.append("No distinct ocular ROI or fundus aperture detected; analyzing full frame")
     except Exception:
         result.quality_score = 0.5
         result.warnings.append("Could not assess image quality")

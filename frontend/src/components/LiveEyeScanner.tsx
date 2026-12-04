@@ -263,35 +263,56 @@ export const LiveEyeScanner: React.FC<LiveEyeScannerProps> = ({ onCapture, isPro
       const data = frameData.data;
 
       let sumLuma = 0;
-      let minVal = 255;
-      let minX = 80;
-      let minY = 80;
       let laplacianSum = 0;
 
-      // Subsample for fast gradient calculation
-      for (let y = 1; y < 159; y += 2) {
-        for (let x = 1; x < 159; x += 2) {
-          const idx = (y * 160 + x) * 4;
-          const r = data[idx];
-          const g = data[idx + 1];
-          const b = data[idx + 2];
-          const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-          sumLuma += luma;
+      // Grid-based dark-pupil vs brighter-sclera/fundus radial iris detector
+      // Divides 160x160 ROI into 8x8 cells (20px blocks) to reject single noisy pixels
+      const grid = new Float32Array(8 * 8);
+      for (let gy = 0; gy < 8; gy++) {
+        for (let gx = 0; gx < 8; gx++) {
+          let cellSum = 0;
+          let count = 0;
+          for (let py = gy * 20; py < (gy + 1) * 20; py += 2) {
+            for (let px = gx * 20; px < (gx + 1) * 20; px += 2) {
+              const idx = (py * 160 + px) * 4;
+              const r = data[idx];
+              const g = data[idx + 1];
+              const b = data[idx + 2];
+              const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+              cellSum += luma;
+              sumLuma += luma;
+              count++;
 
-          // Track darkest local region (pupil / iris core)
-          if (luma < minVal) {
-            minVal = luma;
-            minX = x;
-            minY = y;
+              if (py > 1 && py < 158 && px > 1 && px < 158) {
+                const left = data[(py * 160 + (px - 2)) * 4];
+                const right = data[(py * 160 + (px + 2)) * 4];
+                const top = data[((py - 2) * 160 + px) * 4];
+                const bottom = data[((py + 2) * 160 + px) * 4];
+                laplacianSum += Math.abs(4 * r - left - right - top - bottom);
+              }
+            }
           }
+          grid[gy * 8 + gx] = cellSum / Math.max(count, 1);
+        }
+      }
 
-          // Laplacian approximation for sharpness
-          const left = data[(y * 160 + (x - 1)) * 4];
-          const right = data[(y * 160 + (x + 1)) * 4];
-          const top = data[((y - 1) * 160 + x) * 4];
-          const bottom = data[((y + 1) * 160 + x) * 4];
-          const grad = Math.abs(4 * r - left - right - top - bottom);
-          laplacianSum += grad;
+      // Find best ocular cell inside central 6x6 region where neighbor ring (sclera/iris) is brighter than dark core
+      let bestScore = -1e9;
+      let bestCx = 80;
+      let bestCy = 80;
+      let irisRingContrast = 0;
+      for (let gy = 1; gy <= 6; gy++) {
+        for (let gx = 1; gx <= 6; gx++) {
+          const core = grid[gy * 8 + gx];
+          const ring = (grid[gy * 8 + (gx - 1)] + grid[gy * 8 + (gx + 1)] + grid[(gy - 1) * 8 + gx] + grid[(gy + 1) * 8 + gx]) * 0.25;
+          const distPenalty = Math.sqrt((gx - 3.5) ** 2 + (gy - 3.5) ** 2) * 6;
+          const ocularScore = (ring - core) - distPenalty;
+          if (ocularScore > bestScore) {
+            bestScore = ocularScore;
+            bestCx = gx * 20 + 10;
+            bestCy = gy * 20 + 10;
+            irisRingContrast = Math.max(0, ring - core);
+          }
         }
       }
 
@@ -300,21 +321,21 @@ export const LiveEyeScanner: React.FC<LiveEyeScannerProps> = ({ onCapture, isPro
       const avgGrad = laplacianSum / sampledCount;
 
       // Map to 0 - 100 scales
-      const calcSharpness = Math.min(Math.round((avgGrad / 26) * 100), 100);
-      const calcIllum = Math.min(Math.max(Math.round(100 - Math.abs(avgLuma - 120) * 0.85), 15), 100);
-      const distFromCenter = Math.sqrt((minX - 80) ** 2 + (minY - 80) ** 2);
-      const calcCenter = Math.min(Math.max(Math.round(100 - distFromCenter * 1.4), 20), 100);
+      const calcSharpness = Math.min(Math.round((avgGrad / 24) * 100), 100);
+      const calcIllum = Math.min(Math.max(Math.round(100 - Math.abs(avgLuma - 122) * 0.85), 15), 100);
+      const distFromCenter = Math.sqrt((bestCx - 80) ** 2 + (bestCy - 80) ** 2);
+      const calcCenter = Math.min(Math.max(Math.round(100 - distFromCenter * 1.35 + Math.min(irisRingContrast, 15)), 20), 100);
 
       const overall = Math.round(calcSharpness * 0.4 + calcIllum * 0.3 + calcCenter * 0.3);
-      const isLocked = overall >= 74 && calcSharpness >= 50 && calcCenter >= 55;
+      const isLocked = overall >= 74 && calcSharpness >= 48 && calcCenter >= 55;
 
       setMetrics({
         sharpness: calcSharpness,
         illumination: calcIllum,
         centering: calcCenter,
         overallQuality: overall,
-        pupilX: Math.round((minX / 160) * 100),
-        pupilY: Math.round((minY / 160) * 100),
+        pupilX: Math.round((bestCx / 160) * 100),
+        pupilY: Math.round((bestCy / 160) * 100),
         isLocked,
       });
 

@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApi } from '../hooks/useApi';
 import { DashboardSummary } from '../types';
 import { demoDashboardSummary } from '../utils/demo-data';
+import modelBundle from '../data/trainedModelBundle.json';
+import { getScanHistory, ScanRecord } from '../services/scanHistoryStore';
 import { StatCard } from '../components/StatCard';
 import { ChartCard } from '../components/ChartCard';
 import { DemoBanner } from '../components/DemoBanner';
@@ -27,10 +29,33 @@ import { Link } from 'react-router-dom';
 
 export const Dashboard: React.FC = () => {
   const { data, loading, error, refetch } = useApi<DashboardSummary>('/dashboard', demoDashboardSummary);
+  const [localScans, setLocalScans] = useState<ScanRecord[]>(() => getScanHistory());
+
+  useEffect(() => {
+    const onUpdate = () => setLocalScans(getScanHistory());
+    window.addEventListener('bloodeye-history-updated', onUpdate);
+    return () => window.removeEventListener('bloodeye-history-updated', onUpdate);
+  }, []);
 
   if (loading) return <LoadingSpinner size="lg" />;
   if (error) return <ErrorState message={error.message} onRetry={refetch} />;
   if (!data) return null;
+
+  const evalAccPct = (modelBundle.evaluation.accuracy * 100).toFixed(2);
+  const mergedPredictions = [
+    ...localScans.map((s) => ({
+      id: s.id,
+      imageUrl: s.thumbnail || 'https://images.unsplash.com/photo-1579154204601-01588f351e67?auto=format&fit=crop&w=300&q=80',
+      originalImageName: `${s.patientName} (${s.patientId})`,
+      predictedClass: s.predictedClass,
+      confidence: s.confidence,
+      classScores: s.classScores as any,
+      createdAt: s.timestamp,
+      gradCamAvailable: true,
+      isDemoData: false,
+    })),
+    ...(data.recentPredictions || []),
+  ];
 
   const chartData = Object.entries(data.classDistribution || {}).map(([bg, count]) => ({
     name: bg,
@@ -77,7 +102,7 @@ export const Dashboard: React.FC = () => {
               {data.modelStatus === 'none' && <span className="relative inline-flex rounded-full h-3 w-3 bg-rose-500"></span>}
             </div>
             <span className="text-xs font-semibold text-slate-700 font-mono capitalize">
-              Inference Engine: {data.modelStatus === 'active' ? 'Online (98.6% Acc)' : data.modelStatus}
+              Inference Engine: {data.modelStatus === 'active' ? `Online (${evalAccPct}% Acc • 4-View TTA)` : data.modelStatus}
             </span>
           </div>
 
@@ -131,19 +156,19 @@ export const Dashboard: React.FC = () => {
         <div className="mt-6 pt-5 border-t border-slate-800/80 grid grid-cols-2 md:grid-cols-4 gap-4 text-xs font-mono text-slate-400">
           <div>
             <span className="text-slate-500 block text-[10px] uppercase">Feature Vector</span>
-            <span className="text-cyan-400 font-bold">15 Oculomic Biomarkers</span>
+            <span className="text-cyan-400 font-bold">22 Oculomic + Spectral Features</span>
           </div>
           <div>
             <span className="text-slate-500 block text-[10px] uppercase">Patient Leakage</span>
-            <span className="text-emerald-400 font-bold">0% (GroupKFold Enforced)</span>
+            <span className="text-emerald-400 font-bold">0% (GroupShuffleSplit)</span>
           </div>
           <div>
-            <span className="text-slate-500 block text-[10px] uppercase">Mean Saliency Gini</span>
-            <span className="text-amber-400 font-bold">0.742 (Optic Disc Focus)</span>
+            <span className="text-slate-500 block text-[10px] uppercase">Held-Out ROC-AUC</span>
+            <span className="text-amber-400 font-bold">{modelBundle.evaluation.rocAuc} (Macro OVR)</span>
           </div>
           <div>
-            <span className="text-slate-500 block text-[10px] uppercase">Clinical Protocol</span>
-            <span className="text-slate-300 font-bold">Investigational Use</span>
+            <span className="text-slate-500 block text-[10px] uppercase">Session Scan Ledger</span>
+            <span className="text-slate-300 font-bold">{localScans.length} Local Scans Saved</span>
           </div>
         </div>
       </div>
@@ -196,7 +221,7 @@ export const Dashboard: React.FC = () => {
                 <Activity className="w-5 h-5 text-cyan-600" />
                 <h3 className="text-base font-bold text-navy-950">Active Experiments</h3>
               </div>
-              <Link to="/experiments" className="text-xs text-cyan-600 hover:underline font-medium">History</Link>
+              <Link to="/history" className="text-xs text-cyan-600 hover:underline font-medium">History</Link>
             </div>
             
             {data.recentExperiments && data.recentExperiments.length > 0 ? (
@@ -231,9 +256,9 @@ export const Dashboard: React.FC = () => {
               <Link to="/analysis" className="text-xs text-cyan-600 hover:underline font-medium">New Scan</Link>
             </div>
             
-            {data.recentPredictions && data.recentPredictions.length > 0 ? (
+            {mergedPredictions.length > 0 ? (
               <div className="space-y-3">
-                {data.recentPredictions.slice(0, 3).map(pred => (
+                {mergedPredictions.slice(0, 4).map(pred => (
                   <div key={pred.id} className="flex items-center space-x-3">
                     <img src={pred.imageUrl} alt="" className="w-9 h-9 rounded-lg object-cover border border-slate-200 bg-slate-900" />
                     <div className="flex-1 min-w-0">

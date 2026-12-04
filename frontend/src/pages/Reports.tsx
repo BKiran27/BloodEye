@@ -2,6 +2,9 @@ import React, { useState } from 'react';
 import { useApi } from '../hooks/useApi';
 import { Report } from '../types';
 import { demoReports } from '../utils/demo-data';
+import modelBundle from '../data/trainedModelBundle.json';
+import api from '../services/api';
+import { getScanHistory, exportScanHistoryCSV } from '../services/scanHistoryStore';
 import { 
   FileText, 
   Download, 
@@ -21,37 +24,79 @@ export const Reports: React.FC = () => {
   const [showGenerateModal, setShowGenerateModal] = useState(false);
   const [reportType, setReportType] = useState('evaluation');
 
-  const handleDownload = (reportId: string) => {
-    // Direct link to the backend download streaming endpoint
-    window.open(`/api/reports/${reportId}/download`, '_blank');
+  const triggerCsvDownload = (filename: string, csvText: string) => {
+    const blob = new Blob([csvText], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const buildLocalReportCsv = (type: string) => {
+    const ev = modelBundle.evaluation;
+    const scans = getScanHistory();
+    if (type === 'summary' && scans.length > 0) {
+      return exportScanHistoryCSV(scans);
+    }
+    const lines = [
+      ['BloodEye - Experimental Research Report'],
+      ['Generated', new Date().toISOString()],
+      ['Model', ev.modelName],
+      ['Architecture', `"${ev.architecture}"`],
+      ['DISCLAIMER', '"Investigational research platform. Results require standard laboratory serological confirmation."'],
+      [],
+      ['Metric', 'Value'],
+      ['Accuracy', ev.accuracy],
+      ['Balanced Accuracy', ev.balancedAccuracy],
+      ['Precision', ev.precision],
+      ['Recall', ev.recall],
+      ['F1 Score', ev.f1Score],
+      ['Macro ROC-AUC', ev.rocAuc],
+      ['Temperature T', ev.temperature],
+      ['ECE Error', ev.expectedCalibrationError],
+      ['Brier Score', ev.brierScore],
+      ['Patient-Disjoint Split', ev.patientDisjoint ? 'TRUE' : 'FALSE'],
+      ['Train / Test Samples', `${ev.trainSamples} / ${ev.testSamples}`],
+    ];
+    return lines.map((r) => r.join(',')).join('\n');
+  };
+
+  const handleDownload = async (reportId: string, type = 'evaluation') => {
+    try {
+      const res = await api.get(`/reports/${reportId}/download`, { responseType: 'blob' });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `bloodeye_report_${reportId}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      triggerCsvDownload(`bloodeye_${type}_${reportId}.csv`, buildLocalReportCsv(type));
+    }
   };
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     setGenerating(true);
     try {
-      const res = await fetch('/api/reports/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          experiment_id: 1,
-          report_type: reportType,
-          format: 'csv'
-        })
-      });
-      if (res.ok) {
-        setShowGenerateModal(false);
-        refetch();
-        // Also trigger file download directly
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `bloodeye_${reportType}_report.csv`;
-        a.click();
-      }
-    } catch (e) {
-      console.error(e);
+      const res = await api.post(
+        '/reports/generate',
+        { experiment_id: 1, report_type: reportType, format: 'csv' },
+        { responseType: 'blob' }
+      );
+      setShowGenerateModal(false);
+      refetch();
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `bloodeye_${reportType}_report.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setShowGenerateModal(false);
+      triggerCsvDownload(`bloodeye_${reportType}_report.csv`, buildLocalReportCsv(reportType));
     } finally {
       setGenerating(false);
     }
@@ -121,7 +166,7 @@ export const Reports: React.FC = () => {
 
             <div className="flex items-center space-x-2 pt-2 border-t border-slate-100">
               <button 
-                onClick={() => handleDownload(report.id)}
+                onClick={() => handleDownload(report.id, report.type)}
                 className="flex-1 bg-navy-900 hover:bg-navy-950 text-white font-medium py-2 rounded-xl text-xs flex justify-center items-center space-x-1.5 transition-colors shadow-sm"
               >
                 <Download className="w-3.5 h-3.5 text-cyan-400" />

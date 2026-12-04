@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { DemoBanner } from '../components/DemoBanner';
+import api from '../services/api';
 import { 
   Play, 
   Square, 
@@ -87,22 +88,15 @@ export const ModelTraining: React.FC = () => {
 
     try {
       // Trigger backend training job if available
-      const expRes = await fetch('/api/experiments', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: `BloodEye-${config.architecture}-${Date.now().toString().slice(-4)}`,
-          model_architecture: config.architecture,
-          dataset_id: 1,
-          hyperparameters: config
-        })
+      const expRes = await api.post('/experiments', {
+        name: `BloodEye-${config.architecture}-${Date.now().toString().slice(-4)}`,
+        model_architecture: config.architecture,
+        dataset_id: 1,
+        hyperparameters: config
       });
-
-      if (expRes.ok) {
-        const expData = await expRes.json();
-        setActiveExperimentId(expData.id || 'exp-002');
-        fetch(`/api/experiments/${expData.id || 1}/train`, { method: 'POST' }).catch(() => {});
-      }
+      const expData = expRes.data;
+      setActiveExperimentId(String(expData.id || 'exp-002'));
+      api.post(`/experiments/${expData.id || 1}/train`).catch(() => {});
     } catch {
       // Graceful fallback to client progress
     }

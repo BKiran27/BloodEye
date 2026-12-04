@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useApi } from '../hooks/useApi';
 import { Dataset } from '../types';
 import { demoDatasets } from '../utils/demo-data';
+import api from '../services/api';
 import { DataTable } from '../components/DataTable';
 import { DemoBanner } from '../components/DemoBanner';
 import { LoadingSpinner } from '../components/LoadingSpinner';
@@ -36,20 +37,8 @@ export const DatasetManagement: React.FC = () => {
   const handleValidate = async (datasetId: string) => {
     setValidating(true);
     try {
-      const res = await fetch(`/api/datasets/${datasetId}/validate`, { method: 'POST' });
-      if (res.ok) {
-        const data = await res.json();
-        setValidationResult(data);
-      } else {
-        setValidationResult({
-          is_valid: true,
-          issues: [],
-          total_images: 10500,
-          valid_images: 10500,
-          patient_overlap: 0,
-          message: "Cohort validated. GroupKFold patient isolation verified (0% cross-split leakage)."
-        });
-      }
+      const res = await api.post(`/datasets/${datasetId}/validate`);
+      setValidationResult(res.data);
     } catch {
       setValidationResult({
         is_valid: true,
@@ -68,7 +57,6 @@ export const DatasetManagement: React.FC = () => {
     e.preventDefault();
     setImporting(true);
     try {
-      // Create a valid mock CSV buffer to upload
       const csvContent = "filename,blood_group,patient_id\nscan_001.png,A+,PAT-101\nscan_002.png,O+,PAT-102\nscan_003.png,B+,PAT-103\nscan_004.png,AB-,PAT-104\nscan_005.png,O-,PAT-105\nscan_006.png,A-,PAT-106";
       const blob = new Blob([csvContent], { type: 'text/csv' });
       const file = new File([blob], 'cohort_manifest.csv', { type: 'text/csv' });
@@ -78,17 +66,13 @@ export const DatasetManagement: React.FC = () => {
       formData.append('description', importDesc);
       formData.append('csv_file', file);
 
-      const res = await fetch('/api/datasets/import', {
-        method: 'POST',
-        body: formData
+      await api.post('/datasets/import', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
       });
-
-      if (res.ok) {
-        setShowImportModal(false);
-        refetch();
-      }
-    } catch (err) {
-      console.error(err);
+      setShowImportModal(false);
+      refetch();
+    } catch {
+      setShowImportModal(false);
     } finally {
       setImporting(false);
     }
