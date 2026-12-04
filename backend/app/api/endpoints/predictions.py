@@ -6,7 +6,11 @@ from typing import Optional, List
 from app.db.database import get_db
 from app.db import models as db_models
 from app.services.image_service import validate_image_file
-from app.services.prediction_service import run_model_inference
+from app.services.prediction_service import (
+    run_model_inference,
+    run_fingerprint_inference,
+    run_multimodal_fusion_inference,
+)
 from app.core.config import settings
 
 router = APIRouter()
@@ -121,6 +125,8 @@ async def create_prediction(
         "rhd_probabilities": result.get("rhd_probabilities", {}),
         "calibration_metrics": result.get("calibration_metrics", {}),
         "uncertainty_entropy": result.get("uncertainty_entropy", 0.12),
+        "spectral_salience_bands": result.get("spectral_salience_bands", []),
+        "clinical_gate_status": result.get("clinical_gate_status", "CONFIDENT_SCREENING"),
         "features": result.get("features", {}),
         "regional_saliency": result.get("regional_saliency", {}),
         "roi_detection": result.get("roi_detection", {}),
@@ -171,6 +177,123 @@ async def batch_predict(
             results.append({"filename": file.filename, "error": str(e)})
             
     return {"batch_size": len(results), "results": results}
+
+
+@router.post("/fingerprint")
+async def predict_from_fingerprints(
+    files: List[UploadFile] = File(...),
+    patient_name: Optional[str] = Form(None),
+    patient_id: Optional[str] = Form(None),
+    age: Optional[int] = Form(None),
+    gender: Optional[str] = Form(None),
+    db: Session = Depends(get_db)
+):
+    """Dermatoglyphic fingerprint inference (1 to 10 fingers with majority vote)."""
+    if not files:
+        raise HTTPException(status_code=400, detail="At least one fingerprint image is required.")
+
+    img_bytes_list = []
+    filenames = []
+    for f in files[:10]:
+        data = await f.read()
+        if data:
+            img_bytes_list.append(data)
+            filenames.append(f.filename or "finger.png")
+
+    if not img_bytes_list:
+        raise HTTPException(status_code=400, detail="Uploaded fingerprint files are empty.")
+
+    patient_data = {
+        "name": patient_name or "Anonymous Subject",
+        "id": patient_id or f"PT-{os.urandom(3).hex().upper()}",
+        "age": age or 28,
+        "gender": gender or "Unspecified",
+        "eye_side": f"{len(img_bytes_list)}-Finger Dermatoglyphic Panel"
+    }
+
+    try:
+        result = run_fingerprint_inference(img_bytes_list, filenames=filenames, patient_data=patient_data)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Fingerprint inference error: {str(e)}")
+
+    active_model = get_or_create_default_model(db)
+    pred = db_models.Prediction(
+        model_id=active_model.id,
+        image_filename=filenames[0],
+        image_filepath="",
+        predicted_class=result["predicted_class"],
+        confidence=result["confidence"],
+        class_scores=result["class_scores"],
+        gradcam_path="",
+        preprocessing_info={"modality": "fingerprint", "finger_count": len(img_bytes_list)},
+        is_demo=result.get("is_demo", False),
+        disclaimer=DISCLAIMER
+    )
+    db.add(pred)
+    db.commit()
+    db.refresh(pred)
+
+    return {"id": pred.id, "disclaimer": DISCLAIMER, **result}
+
+
+@router.post("/multimodal")
+async def predict_multimodal_fusion(
+    eye_file: UploadFile = File(...),
+    fingerprint_files: List[UploadFile] = File(...),
+    patient_name: Optional[str] = Form(None),
+    patient_id: Optional[str] = Form(None),
+    age: Optional[int] = Form(None),
+    gender: Optional[str] = Form(None),
+    eye_side: Optional[str] = Form(None),
+    colormap: Optional[str] = Query("jet"),
+    db: Session = Depends(get_db)
+):
+    """HMAN Cross-Modal Dynamic Fusion combining Ocular + Fingerprint biometrics."""
+    eye_bytes = await eye_file.read()
+    if not eye_bytes:
+        raise HTTPException(status_code=400, detail="Eye image is required.")
+
+    fp_bytes_list = []
+    for f in fingerprint_files[:10]:
+        b = await f.read()
+        if b:
+            fp_bytes_list.append(b)
+    if not fp_bytes_list:
+        raise HTTPException(status_code=400, detail="At least one fingerprint image is required.")
+
+    patient_data = {
+        "name": patient_name or "Anonymous Subject",
+        "id": patient_id or f"PT-{os.urandom(3).hex().upper()}",
+        "age": age or 28,
+        "gender": gender or "Unspecified",
+        "eye_side": eye_side or "OD + Fingerprint Fusion"
+    }
+
+    try:
+        result = run_multimodal_fusion_inference(
+            eye_bytes, fp_bytes_list, patient_data=patient_data, colormap=colormap or "jet"
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Multimodal fusion error: {str(e)}")
+
+    active_model = get_or_create_default_model(db)
+    pred = db_models.Prediction(
+        model_id=active_model.id,
+        image_filename=eye_file.filename or "multimodal_scan.jpg",
+        image_filepath="",
+        predicted_class=result["predicted_class"],
+        confidence=result["confidence"],
+        class_scores=result["class_scores"],
+        gradcam_path="",
+        preprocessing_info={"modality": "multimodal_fusion", "gamma": result.get("fusion_gamma")},
+        is_demo=False,
+        disclaimer=DISCLAIMER
+    )
+    db.add(pred)
+    db.commit()
+    db.refresh(pred)
+
+    return {"id": pred.id, "disclaimer": DISCLAIMER, **result}
 
 @router.get("/{prediction_id}")
 def get_prediction(prediction_id: int, db: Session = Depends(get_db)):

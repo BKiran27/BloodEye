@@ -133,10 +133,43 @@ def test_predictions_endpoint(client):
     assert "abo_type" in data
     assert "rhd_type" in data
     assert "roi_detection" in data
+    assert "spectral_salience_bands" in data
+    assert "clinical_gate_status" in data
     assert "tta_views" in data
     assert data["tta_views"] == 4
     assert data["is_demo"] is False
     assert "disclaimer" in data
+
+def test_fingerprint_predictions_endpoint(client):
+    fp1 = create_test_image_bytes(size=(103, 96), color=(140, 140, 140))
+    fp2 = create_test_image_bytes(size=(103, 96), color=(110, 110, 110))
+    files = [
+        ("files", ("finger_1.png", fp1, "image/png")),
+        ("files", ("finger_2.png", fp2, "image/png")),
+    ]
+    response = client.post("/api/predictions/fingerprint", files=files)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["predicted_class"] in ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+    assert data["finger_count"] == 2
+    assert len(data["per_finger_predictions"]) == 2
+    assert data["is_demo"] is False
+
+def test_multimodal_fusion_endpoint(client):
+    eye_bytes = create_test_image_bytes(size=(256, 256), color=(180, 65, 30))
+    fp_bytes = create_test_image_bytes(size=(103, 96), color=(125, 125, 125))
+    files = [
+        ("eye_file", ("eye.jpg", eye_bytes, "image/jpeg")),
+        ("fingerprint_files", ("thumb.png", fp_bytes, "image/png")),
+    ]
+    response = client.post("/api/predictions/multimodal", files=files)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["modality"] == "hybrid_multimodal_fusion"
+    assert data["predicted_class"] in ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+    assert "fusion_gamma" in data
+    assert "ocular_branch" in data
+    assert "fingerprint_branch" in data
 
 def test_detect_roi_endpoint(client):
     img_bytes = create_test_image_bytes(size=(256, 256), color=(180, 70, 30))

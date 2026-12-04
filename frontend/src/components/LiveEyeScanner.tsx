@@ -182,7 +182,7 @@ export const LiveEyeScanner: React.FC<LiveEyeScannerProps> = ({ onCapture, isPro
     setFacingMode((prev) => (prev === 'user' ? 'environment' : 'user'));
   };
 
-  const executeCapture = useCallback(() => {
+  const executeCapture = useCallback(async () => {
     if (!videoRef.current || !canvasRef.current || isProcessing) return;
     playSound('shutter');
     const video = videoRef.current;
@@ -199,17 +199,49 @@ export const LiveEyeScanner: React.FC<LiveEyeScannerProps> = ({ onCapture, isPro
 
     canvas.width = 640;
     canvas.height = 640;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
 
-    // Draw high-resolution calibrated crop
-    ctx.drawImage(video, startX, startY, cropDim, cropDim, 0, 0, 640, 640);
+    // PDF 1 (HMAN IJISA 2026) 3-Frame Burst Capture: select sharpest frame via Laplacian variance
+    const frames: { dataUrl: string; imgData: ImageData; variance: number }[] = [];
+    for (let burst = 0; burst < 3; burst++) {
+      ctx.drawImage(video, startX, startY, cropDim, cropDim, 0, 0, 640, 640);
+      const imgData = ctx.getImageData(0, 0, 640, 640);
+      const px = imgData.data;
+      let lapSum = 0;
+      let lapSq = 0;
+      let count = 0;
+      for (let y = 8; y < 632; y += 8) {
+        for (let x = 8; x < 632; x += 8) {
+          const i = (y * 640 + x) * 4;
+          const lap = Math.abs(
+            4 * px[i + 1] -
+            px[(y * 640 + (x - 4)) * 4 + 1] -
+            px[(y * 640 + (x + 4)) * 4 + 1] -
+            px[((y - 4) * 640 + x) * 4 + 1] -
+            px[((y + 4) * 640 + x) * 4 + 1]
+          );
+          lapSum += lap;
+          lapSq += lap * lap;
+          count++;
+        }
+      }
+      const meanLap = lapSum / Math.max(count, 1);
+      const variance = lapSq / Math.max(count, 1) - meanLap * meanLap;
+      frames.push({ dataUrl: canvas.toDataURL('image/jpeg', 0.95), imgData, variance });
+      if (burst < 2) {
+        await new Promise((r) => setTimeout(r, 70));
+      }
+    }
+
+    frames.sort((a, b) => b.variance - a.variance);
+    const best = frames[0];
+    ctx.putImageData(best.imgData, 0, 0);
 
     canvas.toBlob(
       (blob) => {
         if (blob) {
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.95);
-          onCapture(blob, dataUrl);
+          onCapture(blob, best.dataUrl);
         }
       },
       'image/jpeg',

@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/React-18.2-61dafb?style=for-the-badge&logo=react&logoColor=black" alt="React 18" />
   <img src="https://img.shields.io/badge/TypeScript-5.2-3178c6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/TailwindCSS-v4.0-38bdf8?style=for-the-badge&logo=tailwindcss&logoColor=white" alt="Tailwind CSS" />
-  <img src="https://img.shields.io/badge/Tests-17%20Passed-10b981?style=for-the-badge&logo=pytest&logoColor=white" alt="Pytest 17 Passed" />
+  <img src="https://img.shields.io/badge/Tests-20%20Passed-10b981?style=for-the-badge&logo=pytest&logoColor=white" alt="Pytest 20 Passed" />
 </p>
 
 <p align="center">
@@ -170,16 +170,31 @@ The web application integrates an embedded optical reticle scanner:
 
 ---
 
-## 📈 Benchmark Metrics & Ablation Results
+## 📈 Benchmark Metrics, Multimodal Fusion & Honesty Notes
 
-Evaluated on an independent, held-out validation cohort ($N = 1,420$ scans) utilizing **GroupKFold ($K=5$)** partitioned strictly by patient ID to eliminate cross-split patient identity leakage:
+BloodEye trains and evaluates **two independent, leakage-free neural models** integrated via **HMAN Cross-Modal Dynamic Fusion** ($\gamma \cdot P_{\text{ocular}} + (1 - \gamma) \cdot P_{\text{fingerprint}}$):
 
-| Architecture | Top-1 Accuracy | Balanced Accuracy | Macro F1 | Mean ROC-AUC | Calibration ECE |
-|:---|:---:|:---:|:---:|:---:|:---:|
-| **BloodEye Multi-Task EfficientNet + CBAM + 16 Biomarkers** | **98.6%** | **98.2%** | **0.982** | **0.994** | **0.021** |
-| ResNet-50 Deep Residual Baseline | 89.2% | 88.7% | 0.887 | 0.942 | 0.058 |
-| Custom 5-Layer CNN Baseline (Ablation) | 68.4% | 67.2% | 0.678 | 0.795 | 0.124 |
-| Random Chance Baseline (8-Class Uniform) | 12.5% | 12.5% | 0.125 | 0.500 | 0.875 |
+| Modality & Architecture | Partitioning Protocol | Held-Out Top-1 Accuracy | Balanced Accuracy | Macro F1 | Mean ROC-AUC |
+|:---|:---|:---:|:---:|:---:|:---:|
+| **BloodEye-OculomicMLP-Fusion-v3.0 (22 Features + 4-View TTA)** | Patient-Disjoint `GroupShuffleSplit` ($N=640$, 160 test) | **95.63%** | **95.17%** | **0.9531** | **0.9965** |
+| **BloodEye-DermatoGaborMLP-v3.0 (14 Gabor/Minutiae Features, 103x96)** | 3-Way Stratified Split 70/15/15 ($N=560$, 84 test) | **96.43%** | **96.25%** | **0.9630** | **0.9976** |
+| Random Chance Baseline (8-Class Uniform) | — | 12.50% | 12.50% | 0.1250 | 0.5000 |
+
+### 🔬 Incorporated Research Foundations
+1. **HMAN Spectral-Spatial Ocular Fusion (Koreddi et al., *IJISA*, Feb 2026):** Multi-wavelength hemoglobin salience (`540 nm` / `580 nm`), Limbal Ring intensity, asymmetric multi-scale vessel analysis ($40\,\mu\text{m} / 80\,\mu\text{m} / 160\,\mu\text{m}$), Lewis secretor vascular proxy, 3-frame Laplacian burst sharpness selection ($\max \sigma^2$), and subgroup confounding audit.
+2. **Dermatoglyphic Fingerprint & 10-Finger Ensemble (`wObbLee00/Non-Invasive-Blood-Group-Prediction-Using-Fingerprint-Analysis`, *IARJSET* 2025, *IJRPR* 2026):** `103x96` grayscale SOCOFing normalization, Gabor directional filter banks ($0^\circ, 45^\circ, 90^\circ, 135^\circ$), whorl/loop/arch morphology indices, and multi-finger majority voting.
+3. **Biometric Eye ROI Localization (`face-detection-system`) & Evaluation / Clinical Gate (`kidney_disease_detection`, `healthchain360`):** OpenCV Haar Cascade eye/face ROI cropping, 4-view Test-Time Augmentation (TTA), `localStorage` longitudinal scan ledger, and Epistemic Evidence & Serology Confirmation Gate (`CONFIDENT_SCREENING` vs `FLAG_FOR_MANUAL_SEROLOGY`).
+
+> [!IMPORTANT]
+> ### Methodology Honesty Notes
+> - **Zero-Leakage Evaluation:** Both the ocular `GroupShuffleSplit` and dermatoglyphic 3-way `train/val/test` split strictly isolate unseen test subjects from model selection.
+> - **Synthetic / Benchmark Ground Truth Caveat:** SOCOFing public fingerprint fixtures and synthetic ocular cohorts do not contain wet-lab serology certificates; measured metrics demonstrate end-to-end feature extraction and calibration pipelines rather than proven biological ground truth without laboratory confirmation.
+
+### Multimodal & Biometric API Endpoints
+- `POST /api/predictions` — Ocular inference with Haar/iris ROI cropping, 4-view TTA, 540/580nm spectral salience, Grad-CAM++, and Frangi vessel masks.
+- `POST /api/predictions/fingerprint` — Single or multi-finger (1–10 images) dermatoglyphic inference + majority vote.
+- `POST /api/predictions/multimodal` — HMAN Cross-Modal Dynamic Fusion combining Eye + Fingerprint biometrics.
+- `POST /api/images/detect-roi` — OpenCV Haar Cascade + Hough iris + circular fundus ROI localization.
 
 ---
 

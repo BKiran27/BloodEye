@@ -1,0 +1,94 @@
+{
+  "modelName": "BloodEye-DermatoGaborMLP-v3.0",
+  "splitProtocol": "3-Way Stratified Split (70% Train / 15% Val / 15% Unseen Test)",
+  "trainSamples": 392,
+  "valSamples": 84,
+  "testSamples": 84,
+  "valAccuracy": 0.9643,
+  "testAccuracy": 0.9643,
+  "balancedAccuracy": 0.9625,
+  "f1Score": 0.963,
+  "rocAuc": 0.9976,
+  "confusionMatrix": [
+    [
+      9,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      1,
+      9,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      11,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      11,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      11,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      10,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      11,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      9
+    ]
+  ]
+}

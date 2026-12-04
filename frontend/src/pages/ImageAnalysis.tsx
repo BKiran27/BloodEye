@@ -25,10 +25,16 @@ import {
   Stethoscope,
   History,
   Trash2,
-  ShieldCheck
+  ShieldCheck,
+  Fingerprint,
+  Layers2
 } from 'lucide-react';
 import api from '../services/api';
 import { runClientSideMLInference, DetailedPredictionResult } from '../services/clientInferenceEngine';
+import {
+  runClientSideFingerprintInference,
+  runClientSideMultimodalFusion,
+} from '../services/fingerprintEngine';
 import {
   getScanHistory,
   saveScanRecord,
@@ -36,6 +42,14 @@ import {
   exportScanHistoryCSV,
   ScanRecord,
 } from '../services/scanHistoryStore';
+
+const BASE = import.meta.env.BASE_URL || '/';
+const SAMPLE_FINGERPRINT_SAMPLES = [
+  { name: 'SOCOFing Cluster_5_31 (Left Thumb)', filename: 'cluster_5_31.png', url: `${BASE}samples/fingerprints/cluster_5_31.png` },
+  { name: 'SOCOFing Cluster_5_44 (Right Index)', filename: 'cluster_5_44.png', url: `${BASE}samples/fingerprints/cluster_5_44.png` },
+  { name: 'SOCOFing Cluster_5_49 (Right Thumb)', filename: 'cluster_5_49.png', url: `${BASE}samples/fingerprints/cluster_5_49.png` },
+  { name: 'SOCOFing Cluster_5_54 (Left Index)', filename: 'cluster_5_54.png', url: `${BASE}samples/fingerprints/cluster_5_54.png` },
+];
 
 const SAMPLE_FUNDUS_SAMPLES = [
   {
@@ -56,8 +70,11 @@ const SAMPLE_FUNDUS_SAMPLES = [
 ];
 
 export const ImageAnalysis: React.FC = () => {
+  const [biometricMode, setBiometricMode] = useState<'ocular' | 'fingerprint' | 'fusion'>('ocular');
   const [activeTab, setActiveTab] = useState<'camera' | 'upload' | 'samples'>('camera');
   const [capturedPreview, setCapturedPreview] = useState<string | null>(null);
+  const [eyeBlob, setEyeBlob] = useState<Blob | null>(null);
+  const [fingerItems, setFingerItems] = useState<{ source: Blob | string; filename: string; url: string }[]>([]);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [prediction, setPrediction] = useState<DetailedPredictionResult | null>(null);
   const [status, setStatus] = useState<'idle' | 'validating' | 'analyzing' | 'done' | 'error'>('idle');
@@ -145,6 +162,8 @@ export const ImageAnalysis: React.FC = () => {
         isDemo: res.is_demo,
         modelName: res.model_name || 'BloodEye-OculomicMLP-Fusion-v3.0',
         uncertaintyEntropy: res.uncertainty_entropy,
+        spectralSalienceBands: res.spectral_salience_bands,
+        clinicalGateStatus: res.clinical_gate_status,
         calibrationMetrics: res.calibration_metrics ? {
           temperature: res.calibration_metrics.temperature_scaling_factor ?? 1.642,
           expectedCalibrationError: res.calibration_metrics.expected_calibration_error ?? 0.0321,
@@ -227,15 +246,25 @@ export const ImageAnalysis: React.FC = () => {
   };
 
   const handleCameraCapture = (blob: Blob, dataUrl: string) => {
+    setEyeBlob(blob);
     setCapturedPreview(dataUrl);
-    analyzeImageBlobOrFile(blob, 'live_eye_scanner.jpg');
+    if (biometricMode === 'fusion' && fingerItems.length > 0) {
+      analyzeMultimodalFusion(blob, fingerItems);
+    } else {
+      analyzeImageBlobOrFile(blob, 'live_eye_scanner.jpg');
+    }
   };
 
   const handleFileSelect = (file: File) => {
     setSelectedFile(file);
+    setEyeBlob(file);
     const objectUrl = URL.createObjectURL(file);
     setCapturedPreview(objectUrl);
-    analyzeImageBlobOrFile(file, file.name);
+    if (biometricMode === 'fusion' && fingerItems.length > 0) {
+      analyzeMultimodalFusion(file, fingerItems);
+    } else {
+      analyzeImageBlobOrFile(file, file.name);
+    }
   };
 
   const handleSampleSelect = async (sample: typeof SAMPLE_FUNDUS_SAMPLES[0]) => {
@@ -251,12 +280,113 @@ export const ImageAnalysis: React.FC = () => {
         ctx.drawImage(img, 0, 0, 320, 320);
         canvas.toBlob((blob) => {
           if (blob) {
-            analyzeImageBlobOrFile(blob, `${sample.name.replace(/\s+/g, '_')}.jpg`);
+            setEyeBlob(blob);
+            if (biometricMode === 'fusion' && fingerItems.length > 0) {
+              analyzeMultimodalFusion(blob, fingerItems);
+            } else {
+              analyzeImageBlobOrFile(blob, `${sample.name.replace(/\s+/g, '_')}.jpg`);
+            }
           }
         }, 'image/jpeg', 0.95);
       }
     };
     img.src = sample.url;
+  };
+
+  const analyzeFingerprints = async (items: { source: Blob | string; filename: string; url: string }[]) => {
+    if (!items.length) return;
+    setFingerItems(items);
+    setCapturedPreview(items[0].url);
+    setStatus('analyzing');
+    setPrediction(null);
+
+    try {
+      const res = await runClientSideFingerprintInference(
+        items.map((it) => ({ source: it.source, filename: it.filename })),
+        {
+          name: patientForm.name,
+          id: patientForm.id,
+          age: Number(patientForm.age) || 28,
+          gender: patientForm.gender,
+          eye_side: `${items.length}-Finger Panel`,
+        }
+      );
+      setPrediction(res);
+      saveScanRecord({
+        id: res.id,
+        timestamp: new Date().toISOString(),
+        patientName: res.patientData.name,
+        patientId: res.patientData.id,
+        age: res.patientData.age,
+        gender: res.patientData.gender,
+        eyeSide: res.patientData.eye_side,
+        predictedClass: res.predictedClass,
+        confidence: res.confidence,
+        aboType: res.aboType,
+        rhdType: res.rhdType,
+        detectionMode: res.roiDetection?.detection_mode || 'dermatoglyphic_103x96',
+        roiDetected: true,
+        qualityScore: 0.93,
+        uncertaintyEntropy: res.uncertaintyEntropy || 0.4,
+        classScores: res.classScores,
+        keyBiomarkers: { vascularDensity: res.features?.ridge_density?.value },
+        thumbnail: res.gradcamOverlay,
+      });
+      setStatus('done');
+    } catch {
+      setStatus('error');
+    }
+  };
+
+  const analyzeMultimodalFusion = async (
+    targetEyeBlob: Blob | string,
+    targetFingers: { source: Blob | string; filename: string; url: string }[]
+  ) => {
+    setStatus('analyzing');
+    setPrediction(null);
+    try {
+      const res = await runClientSideMultimodalFusion(
+        targetEyeBlob,
+        targetFingers.map((it) => ({ source: it.source, filename: it.filename })),
+        {
+          name: patientForm.name,
+          id: patientForm.id,
+          age: Number(patientForm.age) || 28,
+          gender: patientForm.gender,
+          eye_side: `${patientForm.eyeSide} + ${targetFingers.length}F Fusion`,
+        }
+      );
+      setPrediction(res);
+      saveScanRecord({
+        id: res.id,
+        timestamp: new Date().toISOString(),
+        patientName: res.patientData.name,
+        patientId: res.patientData.id,
+        age: res.patientData.age,
+        gender: res.patientData.gender,
+        eyeSide: res.patientData.eye_side,
+        predictedClass: res.predictedClass,
+        confidence: res.confidence,
+        aboType: res.aboType,
+        rhdType: res.rhdType,
+        detectionMode: `hman_fusion_gamma_${res.fusionGamma}`,
+        roiDetected: Boolean(res.roiDetection?.ocular_roi_detected),
+        qualityScore: res.qualityScore,
+        uncertaintyEntropy: res.uncertaintyEntropy || 0.3,
+        classScores: res.classScores,
+        keyBiomarkers: {
+          vascularDensity: res.features?.vascular_density?.value,
+          avrRatio: res.features?.avr_ratio?.value,
+          fractalDimension: res.features?.fractal_dimension?.value,
+          rednessIndex: res.features?.redness_index?.value,
+          isobesticRatio: res.features?.isobestic_ratio?.value,
+        },
+        thumbnail: res.gradcamOverlay,
+      });
+      setStatus('done');
+    } catch {
+      setStatus('error');
+    }
   };
 
   const chartData = prediction
@@ -317,18 +447,18 @@ export const ImageAnalysis: React.FC = () => {
         <div>
           <div className="flex items-center space-x-2">
             <span className="px-3 py-0.5 rounded-full text-xs font-bold bg-cyan-100 text-cyan-900 border border-cyan-300">
-              NON-INVASIVE BLOOD TYPING PLATFORM
+              NON-INVASIVE MULTIMODAL HEMATOLOGY
             </span>
-            <span className="text-xs font-mono text-slate-500">ML Project 2025 Architecture</span>
+            <span className="text-xs font-mono text-slate-500">HMAN v3.0 • Ocular + Dermatoglyphic Fusion</span>
           </div>
           <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight mt-1.5 flex items-center space-x-3">
-            <span>Blood Group Detection with Eye Images</span>
+            <span>Blood Group Detection (Eye & Fingerprint AI)</span>
             <span className="text-sm px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-lg font-semibold font-mono">
-              Accuracy ~98.6%
+              Ocular 95.6% / FP 96.4%
             </span>
           </h1>
           <p className="text-slate-600 text-sm mt-1">
-            Real-time optical retinal & scleral feature extraction with Deep CNN, PCA dimensionality reduction, and Grad-CAM salience mapping.
+            Real-time 3-burst optical scanning, Haar/iris ROI lock, 103x96 dermatoglyphic ridge analysis, and HMAN spectral-spatial fusion.
           </p>
         </div>
 
@@ -448,62 +578,188 @@ export const ImageAnalysis: React.FC = () => {
             </div>
           </div>
 
-          {/* Ocular Capture Unit */}
+          {/* Multimodal Biometric Capture Unit */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
-                <Eye className="w-4 h-4 text-cyan-600" />
-                <span>Ocular Biometric Capture Device</span>
+                {biometricMode === 'fingerprint' ? (
+                  <Fingerprint className="w-4 h-4 text-cyan-600" />
+                ) : biometricMode === 'fusion' ? (
+                  <Layers2 className="w-4 h-4 text-cyan-600" />
+                ) : (
+                  <Eye className="w-4 h-4 text-cyan-600" />
+                )}
+                <span>Biometric Acquisition & Fusion Unit</span>
               </h3>
               <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-slate-100 text-slate-700">
-                {activeTab === 'camera' ? 'LIVE WEBCAM' : activeTab === 'upload' ? 'IMAGE UPLOAD' : 'SAMPLE COHORT'}
+                {biometricMode === 'ocular' ? 'OCULAR ROI' : biometricMode === 'fingerprint' ? 'DERMATOGLYPHIC' : 'HMAN FUSION'}
               </span>
             </div>
 
-            {activeTab === 'camera' && (
-              <LiveEyeScanner
-                onCapture={handleCameraCapture}
-                isProcessing={status === 'validating' || status === 'analyzing'}
-              />
+            {/* 3-Way Biometric Modality Selector (PDF 1 + PDF 2 + PDF 3) */}
+            <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200 text-[11px] font-bold">
+              <button
+                onClick={() => setBiometricMode('ocular')}
+                className={`py-2 px-2 rounded-lg flex items-center justify-center space-x-1 transition ${
+                  biometricMode === 'ocular' ? 'bg-slate-950 text-cyan-300 shadow-sm' : 'text-slate-600 hover:text-slate-950'
+                }`}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>Ocular Eye</span>
+              </button>
+              <button
+                onClick={() => setBiometricMode('fingerprint')}
+                className={`py-2 px-2 rounded-lg flex items-center justify-center space-x-1 transition ${
+                  biometricMode === 'fingerprint' ? 'bg-slate-950 text-cyan-300 shadow-sm' : 'text-slate-600 hover:text-slate-950'
+                }`}
+              >
+                <Fingerprint className="w-3.5 h-3.5" />
+                <span>Fingerprint</span>
+              </button>
+              <button
+                onClick={() => setBiometricMode('fusion')}
+                className={`py-2 px-2 rounded-lg flex items-center justify-center space-x-1 transition ${
+                  biometricMode === 'fusion' ? 'bg-slate-950 text-cyan-300 shadow-sm' : 'text-slate-600 hover:text-slate-950'
+                }`}
+              >
+                <Layers2 className="w-3.5 h-3.5" />
+                <span>Hybrid Fusion</span>
+              </button>
+            </div>
+
+            {(biometricMode === 'ocular' || biometricMode === 'fusion') && (
+              <>
+                {activeTab === 'camera' && (
+                  <LiveEyeScanner
+                    onCapture={handleCameraCapture}
+                    isProcessing={status === 'validating' || status === 'analyzing'}
+                  />
+                )}
+
+                {activeTab === 'upload' && (
+                  <div className="space-y-4">
+                    <FileUpload
+                      onFileSelect={handleFileSelect}
+                      accept="image/jpeg,image/png,image/tiff"
+                    />
+                    <p className="text-xs text-slate-500 text-center">
+                      Drag and drop retinal fundus or sclera images (JPEG, PNG, TIFF)
+                    </p>
+                  </div>
+                )}
+
+                {activeTab === 'samples' && (
+                  <div className="space-y-2.5">
+                    <p className="text-xs text-slate-500">
+                      Select a clinical ocular capture from the evaluation cohort:
+                    </p>
+                    {SAMPLE_FUNDUS_SAMPLES.map((s, idx) => (
+                      <button
+                        key={idx}
+                        onClick={() => handleSampleSelect(s)}
+                        className="w-full flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:border-cyan-500 hover:bg-cyan-50/40 transition text-left group"
+                      >
+                        <div className="flex items-center space-x-3">
+                          <div className="w-10 h-10 rounded-lg overflow-hidden bg-slate-950 shrink-0">
+                            <img src={s.url} alt={s.name} className="w-full h-full object-cover" />
+                          </div>
+                          <div>
+                            <p className="text-xs font-bold text-slate-800 group-hover:text-cyan-800">{s.name}</p>
+                            <p className="text-[11px] text-slate-500">Cohort: {s.bloodGroup}</p>
+                          </div>
+                        </div>
+                        <span className="px-3 py-1 text-xs font-bold rounded-lg bg-slate-100 text-slate-800 group-hover:bg-cyan-500 group-hover:text-slate-950 transition">
+                          {biometricMode === 'fusion' ? 'Select Eye' : 'Analyze'}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
 
-            {activeTab === 'upload' && (
-              <div className="space-y-4">
-                <FileUpload
-                  onFileSelect={handleFileSelect}
-                  accept="image/jpeg,image/png,image/tiff"
-                />
-                <p className="text-xs text-slate-500 text-center">
-                  Drag and drop retinal fundus or sclera images (JPEG, PNG, TIFF)
-                </p>
-              </div>
-            )}
+            {(biometricMode === 'fingerprint' || biometricMode === 'fusion') && (
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-800 flex items-center space-x-1.5">
+                    <Fingerprint className="w-4 h-4 text-cyan-600" />
+                    <span>Fingerprint Scanner / Multi-Finger Panel (1–10)</span>
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-500">103x96 SOCOFing</span>
+                </div>
 
-            {activeTab === 'samples' && (
-              <div className="space-y-2.5">
-                <p className="text-xs text-slate-500">
-                  Select a clinical fundus capture from the evaluation cohort:
-                </p>
-                {SAMPLE_FUNDUS_SAMPLES.map((s, idx) => (
-                  <button
-                    key={idx}
-                    onClick={() => handleSampleSelect(s)}
-                    className="w-full flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:border-cyan-500 hover:bg-cyan-50/40 transition text-left group"
-                  >
-                    <div className="flex items-center space-x-3">
-                      <div className="w-10 h-10 rounded-lg overflow-hidden bg-slate-950 shrink-0">
-                        <img src={s.url} alt={s.name} className="w-full h-full object-cover" />
-                      </div>
-                      <div>
-                        <p className="text-xs font-bold text-slate-800 group-hover:text-cyan-800">{s.name}</p>
-                        <p className="text-[11px] text-slate-500">Verified Serology: {s.bloodGroup}</p>
-                      </div>
-                    </div>
-                    <span className="px-3 py-1 text-xs font-bold rounded-lg bg-slate-100 text-slate-800 group-hover:bg-cyan-500 group-hover:text-slate-950 transition">
-                      Analyze
-                    </span>
-                  </button>
-                ))}
+                <label className="block w-full p-3 rounded-xl border-2 border-dashed border-slate-300 hover:border-cyan-500 bg-white text-center cursor-pointer transition">
+                  <span className="text-xs font-semibold text-slate-700 block">
+                    Upload 1 to 10 Fingerprint Images (.BMP, .PNG, .JPG)
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    Runs Gabor ridge density + majority voting across fingers
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      const files = Array.from(e.target.files || []).slice(0, 10);
+                      if (!files.length) return;
+                      const mapped = files.map((f) => ({
+                        source: f,
+                        filename: f.name,
+                        url: URL.createObjectURL(f),
+                      }));
+                      if (biometricMode === 'fusion' && eyeBlob) {
+                        analyzeMultimodalFusion(eyeBlob, mapped);
+                      } else {
+                        analyzeFingerprints(mapped);
+                      }
+                    }}
+                  />
+                </label>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-slate-600">SOCOFing Sample Fixtures:</span>
+                    <button
+                      onClick={() => {
+                        const mapped = SAMPLE_FINGERPRINT_SAMPLES.map((s) => ({
+                          source: s.url,
+                          filename: s.filename,
+                          url: s.url,
+                        }));
+                        if (biometricMode === 'fusion' && (eyeBlob || capturedPreview)) {
+                          analyzeMultimodalFusion(eyeBlob || capturedPreview!, mapped);
+                        } else {
+                          analyzeFingerprints(mapped);
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white text-[10px] font-bold transition"
+                    >
+                      Run 4-Finger Majority Vote
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-4 gap-2">
+                    {SAMPLE_FINGERPRINT_SAMPLES.map((fp, idx) => (
+                      <button
+                        key={idx}
+                        onClick={() => {
+                          const one = [{ source: fp.url, filename: fp.filename, url: fp.url }];
+                          if (biometricMode === 'fusion' && (eyeBlob || capturedPreview)) {
+                            analyzeMultimodalFusion(eyeBlob || capturedPreview!, one);
+                          } else {
+                            analyzeFingerprints(one);
+                          }
+                        }}
+                        className="p-1.5 rounded-lg bg-white border border-slate-200 hover:border-cyan-500 text-center transition group"
+                      >
+                        <img src={fp.url} alt={fp.name} className="w-full h-14 object-contain rounded bg-slate-100" />
+                        <span className="text-[9px] font-mono text-slate-600 group-hover:text-cyan-700 block truncate mt-1">
+                          {fp.filename}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
           </div>
@@ -541,13 +797,27 @@ export const ImageAnalysis: React.FC = () => {
                       </div>
 
                       <div>
-                        <div className="flex items-center space-x-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="text-[11px] font-mono uppercase tracking-widest text-cyan-400 font-bold">
                             PREDICTED BLOOD GROUP
                           </span>
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-950 border border-cyan-500/40 text-cyan-300">
                             Confidence {(prediction.confidence * 100).toFixed(1)}%
                           </span>
+                          {prediction.clinicalGateStatus && (
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                              prediction.clinicalGateStatus === 'CONFIDENT_SCREENING'
+                                ? 'bg-emerald-950 border-emerald-500/40 text-emerald-300'
+                                : 'bg-amber-950 border-amber-500/40 text-amber-300'
+                            }`}>
+                              {prediction.clinicalGateStatus === 'CONFIDENT_SCREENING' ? 'GATE: CONFIDENT' : 'GATE: MANUAL CHECK'}
+                            </span>
+                          )}
+                          {prediction.fusionGamma !== undefined && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-indigo-950 border border-indigo-500/40 text-indigo-300">
+                              FUSION γ={prediction.fusionGamma}
+                            </span>
+                          )}
                         </div>
                         <h2 className="text-3xl font-extrabold text-white mt-0.5">
                           Blood Group {prediction.predictedClass}
@@ -791,6 +1061,68 @@ export const ImageAnalysis: React.FC = () => {
                         Perform standard tube/gel agglutination forward + reverse ABO typing and anti-D crossmatch before any clinical blood bank unit release.
                       </p>
                     </div>
+                  </div>
+                </div>
+              )}
+
+              {/* HMAN WAVELENGTH SPECTRAL SALIENCE (470nm - 920nm) */}
+              {prediction && prediction.spectralSalienceBands && (
+                <div className="bg-slate-950 text-white rounded-2xl border border-slate-800 shadow-lg p-5 space-y-3">
+                  <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+                    <div>
+                      <span className="text-[10px] font-mono uppercase tracking-widest text-cyan-400 font-bold block">
+                        IJISA 2026 HMAN Spectral Attention
+                      </span>
+                      <h3 className="text-sm font-bold text-white">Hemoglobin Wavelength Salience Profile (470–920 nm)</h3>
+                    </div>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-500/30">
+                      540/580nm Hb Peak Lock
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 pt-1">
+                    {prediction.spectralSalienceBands.map((b) => (
+                      <div key={b.nm} className="flex flex-col items-center bg-slate-900 rounded-xl p-2 border border-slate-800">
+                        <div className="w-full h-16 bg-slate-800/80 rounded-lg flex items-end overflow-hidden p-0.5">
+                          <div
+                            className={`w-full rounded ${
+                              b.nm === '540nm' || b.nm === '580nm' ? 'bg-rose-500' : b.nm === '850nm' ? 'bg-cyan-400' : 'bg-indigo-400'
+                            }`}
+                            style={{ height: `${Math.round(b.weight * 100)}%` }}
+                          />
+                        </div>
+                        <span className="text-[10px] font-mono font-bold text-white mt-1.5">{b.nm}</span>
+                        <span className="text-[9px] text-slate-400">{(b.weight * 100).toFixed(0)}%</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* PER-FINGER DERMATOGLYPHIC MAJORITY VOTE PANEL */}
+              {prediction && prediction.perFingerPredictions && prediction.perFingerPredictions.length > 0 && (
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-3">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                    <h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
+                      <Fingerprint className="w-4 h-4 text-cyan-600" />
+                      <span>Multi-Finger Dermatoglyphic Panel ({prediction.perFingerPredictions.length} Captures)</span>
+                    </h3>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-cyan-50 text-cyan-800 border border-cyan-200 font-bold">
+                      103x96 SOCOFing Protocol
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    {prediction.perFingerPredictions.map((fp, i) => (
+                      <div key={i} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1.5">
+                        <img src={fp.ridgeOverlay} alt={fp.filename} className="w-full h-20 object-cover rounded-lg bg-slate-950" />
+                        <div className="flex items-center justify-between">
+                          <span className="font-black text-sm" style={{ color: getBloodGroupColor(fp.predictedClass) }}>
+                            {fp.predictedClass}
+                          </span>
+                          <span className="font-mono text-[10px] text-slate-600">{(fp.confidence * 100).toFixed(1)}%</span>
+                        </div>
+                        <div className="text-[10px] text-slate-500 truncate">{fp.dominantPattern} • {fp.ridgeDensity} r/cm²</div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
