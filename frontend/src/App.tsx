@@ -9,6 +9,7 @@ import { ModelEvaluation } from './pages/ModelEvaluation';
 import { ExplainableAI } from './pages/ExplainableAI';
 import { ExperimentHistory } from './pages/ExperimentHistory';
 import { Reports } from './pages/Reports';
+import { ResearchDocs } from './pages/ResearchDocs';
 
 function App() {
   return (
@@ -23,6 +24,7 @@ function App() {
         <Route path="xai" element={<ExplainableAI />} />
         <Route path="history" element={<ExperimentHistory />} />
         <Route path="reports" element={<Reports />} />
+        <Route path="research" element={<ResearchDocs />} />
       </Route>
     </Routes>
   );

@@ -21,7 +21,7 @@ import {
   Info,
   ChevronDown
 } from 'lucide-react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
+import { BarChart, Bar, LineChart, Line, Legend, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 
 const realEval = modelBundle.evaluation;
 const fpEval = fpBundle.evaluation;
@@ -155,12 +155,20 @@ export const ModelEvaluation: React.FC = () => {
     }
   ];
 
+  const historyChartData = (realEval.history?.epoch || []).map((ep: number, i: number) => ({
+    epoch: ep,
+    trainLoss: realEval.history.loss[i],
+    valLoss: realEval.history.val_loss[i],
+    trainAcc: Number(((realEval.history.accuracy[i] || 0) * 100).toFixed(1)),
+    valAcc: Number((((realEval.history.val_accuracy[i] ?? realEval.accuracy) || 0) * 100).toFixed(1)),
+  }));
+
   const comparisonBarData = [
-    { name: 'DermatoGaborMLP (FP 3-Way)', acc: Number((fpEval.testAccuracy * 100).toFixed(1)), fill: '#10b981' },
-    { name: 'OculomicMLP Fusion v3.0', acc: Number((realEval.accuracy * 100).toFixed(1)), fill: '#06b6d4' },
-    { name: 'ResNet-50 Deep', acc: 89.2, fill: '#3b82f6' },
-    { name: 'Custom CNN Baseline', acc: 68.4, fill: '#f59e0b' },
-    { name: 'Random Chance Baseline', acc: 12.5, fill: '#94a3b8' }
+    { name: 'DermatoGaborMLP (Measured Synthetic)', acc: Number((fpEval.testAccuracy * 100).toFixed(1)), fill: '#10b981' },
+    { name: 'OculomicMLP Fusion (Measured Synthetic)', acc: Number((realEval.accuracy * 100).toFixed(1)), fill: '#06b6d4' },
+    { name: 'ResNet-50 (Illustrative Demo Ref)', acc: 89.2, fill: '#3b82f6' },
+    { name: 'Custom CNN (Illustrative Demo Ref)', acc: 68.4, fill: '#f59e0b' },
+    { name: 'Random Chance Baseline (8-Class)', acc: 12.5, fill: '#94a3b8' }
   ];
 
   return (
@@ -312,7 +320,56 @@ export const ModelEvaluation: React.FC = () => {
           </div>
 
           <div className="pt-4 border-t border-slate-800 text-[11px] font-mono text-cyan-400">
-            Protocol: GroupShuffleSplit (Patient-Disjoint) • N={realEval.totalSamples} Benchmark Scans
+            Protocol: GroupShuffleSplit (Patient-Disjoint) • N={realEval.totalSamples} Synthetic Benchmark Scans
+          </div>
+        </div>
+      </div>
+
+      {/* MEASURED TRAINING & VALIDATION ACCURACY + LOSS GRAPHS */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-6">
+          <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="text-base font-bold text-navy-950">Training vs. Validation Loss Curve</h3>
+              <p className="text-xs text-slate-500">Measured cross-entropy convergence on patient-disjoint cohort</p>
+            </div>
+            <TrendingUp className="w-5 h-5 text-cyan-600" />
+          </div>
+          <div className="h-64">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={historyChartData} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                <XAxis dataKey="epoch" tick={{ fontSize: 11 }} label={{ value: 'Epoch', position: 'insideBottom', offset: -2, fontSize: 10 }} />
+                <YAxis tick={{ fontSize: 11 }} />
+                <Tooltip />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Line type="monotone" dataKey="trainLoss" name="Training Loss" stroke="#06b6d4" strokeWidth={2.2} dot={false} />
+                <Line type="monotone" dataKey="valLoss" name="Validation Loss" stroke="#f59e0b" strokeWidth={2} strokeDasharray="4 4" dot={false} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-6">
+          <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="text-base font-bold text-navy-950">Training & Held-Out Accuracy Progression</h3>
+              <p className="text-xs text-slate-500">Measured accuracy convergence across training epochs (%)</p>
+            </div>
+            <Activity className="w-5 h-5 text-emerald-600" />
+          </div>
+          <div className="h-64">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={historyChartData} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                <XAxis dataKey="epoch" tick={{ fontSize: 11 }} label={{ value: 'Epoch', position: 'insideBottom', offset: -2, fontSize: 10 }} />
+                <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 11 }} />
+                <Tooltip formatter={(v: number) => `${v}%`} />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Line type="monotone" dataKey="trainAcc" name="Training Accuracy %" stroke="#10b981" strokeWidth={2.2} dot={false} />
+                <Line type="monotone" dataKey="valAcc" name="Validation Reference %" stroke="#3b82f6" strokeWidth={2} strokeDasharray="4 4" dot={false} />
+              </LineChart>
+            </ResponsiveContainer>
           </div>
         </div>
       </div>

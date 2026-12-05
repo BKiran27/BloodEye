@@ -41,10 +41,21 @@ export const FileUpload: React.FC<FileUploadProps> = ({ onFileSelect, accept = "
   }, [maxSizeMB]);
 
   const validateAndSelect = (file: File) => {
-    if (file.size > maxSizeMB * 1024 * 1024) {
-      setError(`File size exceeds ${maxSizeMB}MB limit`);
+    const allowedMime = ['image/jpeg', 'image/png', 'image/tiff', 'image/bmp', 'image/webp'];
+    const allowedExt = /\.(jpg|jpeg|png|tiff|tif|bmp|webp)$/i;
+    if (!allowedMime.includes(file.type) && !allowedExt.test(file.name)) {
+      setError('Unsupported file type. Upload a valid JPEG, PNG, TIFF, or BMP image.');
       return;
     }
+    if (file.size < 512) {
+      setError('File appears corrupted or empty (< 512 bytes).');
+      return;
+    }
+    if (file.size > maxSizeMB * 1024 * 1024) {
+      setError(`File size exceeds ${maxSizeMB}MB limit.`);
+      return;
+    }
+    setError(null);
     setSelectedFile(file);
     onFileSelect(file);
   };

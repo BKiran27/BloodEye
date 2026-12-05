@@ -80,6 +80,7 @@ export const ImageAnalysis: React.FC = () => {
   const [status, setStatus] = useState<'idle' | 'validating' | 'analyzing' | 'done' | 'error'>('idle');
   const [activeImageView, setActiveImageView] = useState<'original' | 'gradcam' | 'vessels' | 'split'>('gradcam');
   const [showReportModal, setShowReportModal] = useState<boolean>(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [scanHistory, setScanHistory] = useState<ScanRecord[]>(() => getScanHistory());
 
   useEffect(() => {
@@ -100,10 +101,33 @@ export const ImageAnalysis: React.FC = () => {
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
+    setFormError(null);
     setPatientForm((prev) => ({ ...prev, [name]: value }));
   };
 
+  const validatePatientForm = (): boolean => {
+    if (!patientForm.name.trim()) {
+      setFormError('Subject full name is required before initiating analysis.');
+      return false;
+    }
+    if (!patientForm.id.trim()) {
+      setFormError('Subject / MRN ID is required before initiating analysis.');
+      return false;
+    }
+    const numericAge = Number(patientForm.age);
+    if (!Number.isFinite(numericAge) || numericAge < 1 || numericAge > 120) {
+      setFormError('Age must be between 1 and 120 years.');
+      return false;
+    }
+    setFormError(null);
+    return true;
+  };
+
   const analyzeImageBlobOrFile = async (blob: Blob, filename = 'eye_scan.jpg') => {
+    if (!validatePatientForm()) {
+      setStatus('error');
+      return;
+    }
     setStatus('validating');
     setPrediction(null);
 
@@ -159,7 +183,8 @@ export const ImageAnalysis: React.FC = () => {
         },
         qualityScore: res.quality_score || 0.91,
         disclaimer: res.disclaimer,
-        isDemo: res.is_demo,
+        isDemo: Boolean(res.is_demo),
+        inferenceSource: res.is_demo ? 'offline_client_demo' : 'live_backend_api',
         modelName: res.model_name || 'BloodEye-OculomicMLP-Fusion-v3.0',
         uncertaintyEntropy: res.uncertainty_entropy,
         spectralSalienceBands: res.spectral_salience_bands,
@@ -451,14 +476,14 @@ export const ImageAnalysis: React.FC = () => {
             </span>
             <span className="text-xs font-mono text-slate-500">HMAN v3.0 • Ocular + Dermatoglyphic Fusion</span>
           </div>
-          <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight mt-1.5 flex items-center space-x-3">
-            <span>Blood Group Detection (Eye & Fingerprint AI)</span>
-            <span className="text-sm px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-lg font-semibold font-mono">
-              Ocular 95.6% / FP 96.4%
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-navy-950 tracking-tight mt-1.5 flex flex-wrap items-center gap-3">
+            <span>AI Analysis Laboratory (Eye &amp; Fingerprint)</span>
+            <span className="text-xs px-2.5 py-1 bg-cyan-50 text-cyan-800 border border-cyan-200 rounded-lg font-semibold font-mono">
+              Experimental Research • Benchmark Lab
             </span>
-          </h1>
+          </h2>
           <p className="text-slate-600 text-sm mt-1">
-            Real-time 3-burst optical scanning, Haar/iris ROI lock, 103x96 dermatoglyphic ridge analysis, and HMAN spectral-spatial fusion.
+            Drag-and-drop capture or live webcam burst, quality &amp; ROI validation, calibrated uncertainty estimation, and explainable biomarker overlays.
           </p>
         </div>
 
@@ -500,7 +525,16 @@ export const ImageAnalysis: React.FC = () => {
         </div>
       </div>
 
-      {prediction?.isDemo && <DemoBanner />}
+      {prediction?.isDemo && (
+        <DemoBanner mode={prediction.inferenceSource === 'offline_client_demo' ? 'offline_client' : 'illustrative_data'} />
+      )}
+
+      {formError && (
+        <div role="alert" className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-center space-x-2">
+          <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+          <span>{formError}</span>
+        </div>
+      )}
 
       {/* Main Grid: Left (Patient Details & Camera) / Right (Results, 10 Features, Compatibility) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -538,10 +572,13 @@ export const ImageAnalysis: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-slate-500 font-medium mb-1">Age</label>
+                <label htmlFor="patient-age" className="block text-slate-500 font-medium mb-1">Age (1-120)</label>
                 <input
+                  id="patient-age"
                   type="number"
                   name="age"
+                  min={1}
+                  max={120}
                   value={patientForm.age}
                   onChange={handleInputChange}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-cyan-500"
@@ -775,6 +812,34 @@ export const ImageAnalysis: React.FC = () => {
 
         {/* RIGHT COLUMN: Diagnostic Results, 10 Features, Compatibility, and Report */}
         <div className="lg:col-span-7 space-y-6">
+          {(status === 'validating' || status === 'analyzing') && !prediction && (
+            <div role="status" aria-live="polite" className="p-6 rounded-2xl bg-navy-950 border border-cyan-500/40 text-white shadow-xl space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center space-x-2.5">
+                  <Activity className="w-5 h-5 text-cyan-400 animate-pulse" />
+                  <span className="font-bold text-sm tracking-wide">
+                    {status === 'validating'
+                      ? 'Stage 1/2 — Validating Optical Resolution, Exposure & ROI...'
+                      : 'Stage 2/2 — Extracting Microvascular Features & Calibrating Uncertainty...'}
+                  </span>
+                </div>
+                <span className="font-mono text-xs text-cyan-300">
+                  {status === 'validating' ? '40%' : '82%'}
+                </span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full rounded-full bg-gradient-to-r from-cyan-500 to-blue-400 transition-all duration-500 ${
+                    status === 'validating' ? 'w-2/5' : 'w-5/6'
+                  }`}
+                />
+              </div>
+              <p className="text-[11px] font-mono text-slate-400">
+                Routing inference request to configured model endpoint with automatic client-side fallback protection.
+              </p>
+            </div>
+          )}
+
           {capturedPreview ? (
             <div className="space-y-6">
               {/* PRIMARY BLOOD GROUP RESULT HERO CARD */}
@@ -818,6 +883,13 @@ export const ImageAnalysis: React.FC = () => {
                               FUSION γ={prediction.fusionGamma}
                             </span>
                           )}
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                            prediction.inferenceSource === 'live_backend_api'
+                              ? 'bg-emerald-950 border-emerald-500/40 text-emerald-300'
+                              : 'bg-amber-950 border-amber-500/40 text-amber-300'
+                          }`}>
+                            {prediction.inferenceSource === 'live_backend_api' ? 'SOURCE: FASTAPI MODEL API' : 'SOURCE: OFFLINE CLIENT DEMO'}
+                          </span>
                         </div>
                         <h2 className="text-3xl font-extrabold text-white mt-0.5">
                           Blood Group {prediction.predictedClass}

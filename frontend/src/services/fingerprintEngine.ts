@@ -322,8 +322,9 @@ export async function runClientSideFingerprintInference(
     ttaViews: results.length,
     patientData,
     qualityScore: 0.93,
-    isDemo: false,
-    modelName: `${fpBundle.evaluation.modelName} (In-Browser 103x96 Protocol)`,
+    isDemo: true,
+    inferenceSource: 'offline_client_demo',
+    modelName: `${fpBundle.evaluation.modelName} (Offline Client Demo)`,
     calibrationMetrics: {
       temperature: 1.0,
       expectedCalibrationError: 0.028,
@@ -393,6 +394,8 @@ export async function runClientSideMultimodalFusion(
     perFingerPredictions: fpRes.perFingerPredictions,
     features: { ...ocularRes.features, ...fpRes.features },
     transfusionCompatibility: COMPATIBILITY_TABLE[predictedClass] || COMPATIBILITY_TABLE['O+'],
-    modelName: `BloodEye-HMAN Cross-Modal Fusion (γ=${gamma} Ocular + Fingerprint)`,
+    isDemo: true,
+    inferenceSource: 'offline_client_demo',
+    modelName: `BloodEye-HMAN Cross-Modal Fusion (γ=${gamma}, Offline Client Demo)`,
   };
 }

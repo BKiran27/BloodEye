@@ -57,6 +57,7 @@ export interface DetailedPredictionResult {
   qualityScore: number;
   disclaimer?: string;
   isDemo?: boolean;
+  inferenceSource?: 'live_backend_api' | 'offline_client_demo';
   modelName: string;
   uncertaintyEntropy?: number;
   spectralSalienceBands?: { nm: string; weight: number; band: string }[];
@@ -739,8 +740,9 @@ export async function runClientSideMLInference(
     patientData,
     qualityScore: roiInfo.confidence,
     disclaimer: 'BloodEye is an investigational research platform. Predictions must not be used for clinical transfusion compatibility without laboratory serology.',
-    isDemo: false,
-    modelName: `${modelBundle.evaluation.modelName} (In-Browser 4-View TTA)`,
+    isDemo: true,
+    inferenceSource: 'offline_client_demo',
+    modelName: `${modelBundle.evaluation.modelName} (Offline Client Demo)`,
     uncertaintyEntropy,
     calibrationMetrics: {
       temperature: modelBundle.temperature,
