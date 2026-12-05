@@ -20,8 +20,8 @@ export const Layout: React.FC = () => {
   const location = useLocation();
 
   const navItems = [
-    { path: '/', label: 'Dashboard', icon: LayoutDashboard },
-    { path: '/analysis', label: 'Eye Image Analysis', icon: ImagePlus },
+    { path: '/', label: 'Scanner & Studio (All-in-One)', icon: ImagePlus },
+    { path: '/dashboard', label: 'Biomedical Dashboard', icon: LayoutDashboard },
     { path: '/datasets', label: 'Dataset Management', icon: Database },
     { path: '/training', label: 'Model Training', icon: BrainCircuit },
     { path: '/evaluation', label: 'Model Evaluation', icon: LineChart },
@@ -95,7 +95,7 @@ export const Layout: React.FC = () => {
             </div>
             <div>
               <p className="text-sm font-medium">Researcher View</p>
-              <p className="text-xs text-navy-400">v1.0.0-beta</p>
+              <p className="text-xs text-navy-400">v3.0 HMAN Multimodal</p>
             </div>
           </div>
         </div>

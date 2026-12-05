@@ -27,7 +27,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip,
 import { formatNumber, formatDate, getBloodGroupColor } from '../utils/formatters';
 import { Link } from 'react-router-dom';
 
-export const Dashboard: React.FC = () => {
+export const Dashboard: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const { data, loading, error, refetch } = useApi<DashboardSummary>('/dashboard', demoDashboardSummary);
   const [localScans, setLocalScans] = useState<ScanRecord[]>(() => getScanHistory());
 
@@ -74,18 +74,18 @@ export const Dashboard: React.FC = () => {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
-      {data.isDemoData && <DemoBanner />}
+      {!embedded && data.isDemoData && <DemoBanner />}
       
       {/* Top Welcome & System Status Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/80 pb-5">
         <div>
           <div className="flex items-center space-x-2 text-cyan-600 font-mono text-xs uppercase tracking-wider mb-1">
             <span className="w-2 h-2 rounded-full bg-cyan-500 animate-ping"></span>
-            <span>BloodEye Research Environment • v2.5 Oculomics</span>
+            <span>BloodEye Research Environment • HMAN v3.0 Multimodal</span>
           </div>
-          <h2 className="text-3xl font-black text-navy-950 tracking-tight">Biomedical Intelligence Dashboard</h2>
+          <h2 className="text-3xl font-black text-navy-950 tracking-tight">Biomedical Intelligence & Cohort Telemetry</h2>
           <p className="text-sm text-slate-500 mt-0.5">
-            Real-time telemetry, model checkpoints, and hemodynamic cohort analytics.
+            Real-time telemetry, model checkpoints, and hemodynamic + dermatoglyphic cohort analytics.
           </p>
         </div>
 
@@ -106,17 +106,20 @@ export const Dashboard: React.FC = () => {
             </span>
           </div>
 
-          <Link
-            to="/analysis"
-            className="bg-cyan-600 hover:bg-cyan-700 text-white font-medium px-4 py-2 rounded-xl text-xs flex items-center space-x-1.5 transition-all shadow-sm"
-          >
-            <Camera className="w-3.5 h-3.5" />
-            <span>Launch Scanner</span>
-          </Link>
+          {!embedded && (
+            <Link
+              to="/analysis"
+              className="bg-cyan-600 hover:bg-cyan-700 text-white font-medium px-4 py-2 rounded-xl text-xs flex items-center space-x-1.5 transition-all shadow-sm"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span>Launch Scanner</span>
+            </Link>
+          )}
         </div>
       </div>
 
       {/* Hero Scanner Callout Banner */}
+      {!embedded && (
       <div className="bg-gradient-to-r from-navy-950 via-slate-900 to-navy-900 text-white rounded-3xl p-6 sm:p-8 shadow-xl border border-slate-800 relative overflow-hidden">
         <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-radial from-cyan-500/10 to-transparent pointer-events-none"></div>
         <div className="relative z-10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
@@ -172,6 +175,7 @@ export const Dashboard: React.FC = () => {
           </div>
         </div>
       </div>
+      )}
 
       {/* Top 4 Stat Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">

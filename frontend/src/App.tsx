@@ -1,5 +1,6 @@
 import { Routes, Route } from 'react-router-dom';
 import { Layout } from './components/Layout';
+import { UnifiedHome } from './pages/UnifiedHome';
 import { Dashboard } from './pages/Dashboard';
 import { ImageAnalysis } from './pages/ImageAnalysis';
 import { DatasetManagement } from './pages/DatasetManagement';
@@ -13,7 +14,8 @@ function App() {
   return (
     <Routes>
       <Route path="/" element={<Layout />}>
-        <Route index element={<Dashboard />} />
+        <Route index element={<UnifiedHome />} />
+        <Route path="dashboard" element={<Dashboard />} />
         <Route path="analysis" element={<ImageAnalysis />} />
         <Route path="datasets" element={<DatasetManagement />} />
         <Route path="training" element={<ModelTraining />} />
